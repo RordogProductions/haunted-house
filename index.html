@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Haunted House</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; cursor: none; }
+canvas { display: block; }
+
+#overlay {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.9); color: #cc0000; z-index: 10; user-select: none;
+}
+#overlay h1 {
+  font-size: 3rem; text-shadow: 0 0 30px #f00, 0 0 60px #800;
+  margin-bottom: 0.8rem; letter-spacing: 4px;
+}
+#overlay .sub { font-size: 1rem; color: #888; margin: 0.25rem 0; }
+#overlay .hint { color: #555; font-size: 0.85rem; margin-top: 1.2rem; }
+#overlay button {
+  margin-top: 1.5rem; padding: 0.75rem 2.5rem;
+  background: #5a0000; color: #ddd; border: 1px solid #800;
+  font-size: 1rem; font-family: inherit; cursor: pointer; letter-spacing: 2px;
+  transition: background 0.2s;
+}
+#overlay button:hover { background: #900; color: #fff; }
+
+#hud {
+  position: fixed; top: 14px; left: 16px;
+  color: #ccc; font-size: 0.9rem; z-index: 5;
+  text-shadow: 1px 1px 4px #000; pointer-events: none; display: none;
+}
+#keys-display { color: #ffd700; }
+
+#crosshair {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  color: rgba(255,255,255,0.4); font-size: 1.1rem; z-index: 5; pointer-events: none;
+}
+
+#flash {
+  position: fixed; inset: 0; background: #f00;
+  opacity: 0; pointer-events: none; z-index: 20; transition: opacity 0.08s;
+}
+
+#msg {
+  position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,0.75); color: #ffd700;
+  padding: 0.45rem 1.2rem; border-radius: 3px; font-size: 0.88rem;
+  z-index: 5; pointer-events: none; opacity: 0; transition: opacity 0.4s; white-space: nowrap;
+}
+
+/* ── Jumpscare ── */
+#jumpscare {
+  position: fixed; inset: 0; display: none;
+  flex-direction: column; align-items: center; justify-content: center;
+  background: #fff; z-index: 100; pointer-events: none;
+  animation: jsShake 0.12s linear infinite;
+}
+#jumpscare.show { display: flex; }
+#js-face  { font-size: 34vmin; line-height: 1; filter: drop-shadow(0 0 40px #66f); }
+#js-label {
+  font-size: 11vmin; font-family: 'Courier New', monospace;
+  font-weight: bold; letter-spacing: 0.3em; color: #220055;
+  margin-top: 0.15em; text-shadow: 0 0 20px #66f;
+}
+@keyframes jsShake {
+  0%   { transform: translate(-3px, -2px) rotate(-0.5deg); }
+  25%  { transform: translate( 3px,  2px) rotate( 0.5deg); }
+  50%  { transform: translate(-2px,  3px) rotate(-0.3deg); }
+  75%  { transform: translate( 2px, -3px) rotate( 0.3deg); }
+  100% { transform: translate(-3px, -2px) rotate(-0.5deg); }
+}
+
+/* ── Paper reading modal ── */
+#paper-modal {
+  position: fixed; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.65); z-index: 15;
+}
+#paper-modal.show { display: flex; }
+#paper-card {
+  background: #f0e4be; border: 2px solid #7a5520;
+  padding: 2rem 2.5rem; max-width: 460px; width: 90%;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #1a0e00; transform: rotate(-1.2deg);
+  box-shadow: 4px 6px 30px rgba(0,0,0,0.8), inset 0 0 60px rgba(120,80,20,0.15);
+}
+#paper-card h3 {
+  font-size: 1.2rem; margin-bottom: 0.9rem; color: #3a1800;
+  border-bottom: 1px solid #9a6530; padding-bottom: 0.5rem; letter-spacing: 1px;
+}
+#paper-card p { font-size: 0.93rem; line-height: 1.75; }
+#paper-card .paper-close {
+  margin-top: 1.1rem; font-size: 0.78rem; color: #7a5020;
+  text-align: right; font-style: italic;
+}
+
+/* ── Interact hint ── */
+#interact-hint {
+  position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+  color: rgba(255,255,255,0.85); font-size: 0.83rem; z-index: 5;
+  pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  background: rgba(0,0,0,0.55); padding: 0.28rem 0.8rem; border-radius: 3px;
+}
+
+/* ── Battery bar ── */
+#battery-wrap {
+  display: flex; align-items: center; gap: 7px; margin-top: 5px;
+}
+#battery-bar {
+  width: 76px; height: 7px;
+  background: #222; border: 1px solid #444; border-radius: 2px; overflow: hidden;
+}
+#battery-fill {
+  height: 100%; width: 100%; background: #4a9; border-radius: 2px;
+  transition: background 0.25s;
+}
+#battery-lbl { font-size: 0.75rem; color: #999; }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+  <h1>&#128123; HAUNTED HOUSE</h1>
+  <p class="sub">Find 3 golden keys hidden in the house</p>
+  <p class="sub">Reach the glowing EXIT before the ghost catches you</p>
+  <p class="hint">WASD &mdash; move &nbsp;|&nbsp; Mouse &mdash; look &nbsp;|&nbsp; E &mdash; interact &nbsp;|&nbsp; SHIFT &mdash; torch &nbsp;|&nbsp; ESC &mdash; pause</p>
+  <button id="startBtn">ENTER THE HOUSE</button>
+</div>
+
+<div id="hud">
+  Keys: <span id="keys-display">0/3</span><span id="exit-hint"></span>
+  <div id="battery-wrap">
+    <span id="battery-lbl">TORCH</span>
+    <div id="battery-bar"><div id="battery-fill"></div></div>
+  </div>
+</div>
+<div id="crosshair">+</div>
+<div id="flash"></div>
+<div id="msg"></div>
+<div id="jumpscare">
+  <div id="js-face">👻</div>
+  <div id="js-label">BOO!</div>
+</div>
+
+<div id="paper-modal">
+  <div id="paper-card">
+    <h3 id="paper-title"></h3>
+    <p id="paper-body"></p>
+    <p class="paper-close">[ E ] to close</p>
+  </div>
+</div>
+
+<div id="interact-hint">Press E to read</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+// ══════════════════════════════════════════════
+//  MAP  (1=wall  0=floor)
+// ══════════════════════════════════════════════
+// Layout: 3 top rooms + 3 bottom rooms linked by 4 passages each.
+// Rows 3 & 7 are open east-west connectors so every room has multiple exits.
+const RAW = [
+  '111111111111111111111',  // 0  border
+  '100000010000010000001',  // 1  top rooms (dividers at col 7, 13)
+  '100000010000010000001',  // 2
+  '100000000000000000001',  // 3  open east-west connector
+  '111011101110111011111',  // 4  upper divider — gaps at cols 3, 7, 11, 15
+  '100000000000000000001',  // 5  central open corridor
+  '111011101110111011111',  // 6  lower divider — gaps at cols 3, 7, 11, 15
+  '100000000000000000001',  // 7  open east-west connector
+  '100000010000010000001',  // 8  bottom rooms
+  '100000010000010000001',  // 9
+  '111111111111111111111',  // 10 border
+];
+const MAP  = RAW.map(r => [...r].map(c => c === '1' ? 1 : 0));
+const ROWS = MAP.length, COLS = MAP[0].length;
+const CELL = 4, WALL_H = 3.2;
+
+// World-space helpers
+const toWorld = (col, row) =>
+  new THREE.Vector3(col * CELL + CELL / 2, 0, row * CELL + CELL / 2);
+
+const toCell = (x, z) =>
+  ({ col: Math.floor(x / CELL), row: Math.floor(z / CELL) });
+
+const isWall = (col, row) =>
+  row < 0 || row >= ROWS || col < 0 || col >= COLS || MAP[row][col] === 1;
+
+// Check player-sized bounding box can fit at (x, z) — also blocked by closed doors
+const canMoveTo = (x, z) => {
+  const m = 0.38;
+  return [[x - m, z - m], [x + m, z - m], [x - m, z + m], [x + m, z + m]]
+    .every(([px, pz]) => {
+      const c = toCell(px, pz);
+      return !isWall(c.col, c.row) && !closedDoorCells.has(`${c.col},${c.row}`);
+    });
+};
+
+// ══════════════════════════════════════════════
+//  GLOBALS
+// ══════════════════════════════════════════════
+let scene, camera, renderer, controls;
+let ghost, exitDoor, exitGlow;
+let keyMeshes = [], keysFound = 0;
+let ghostPath = [], ghostTimer = 0;
+let gameActive = false, dead = false, won = false, readingPaper = false;
+let nearPaper = null, nearDoor = null;
+let audioCtx = null;
+const heldKeys = {};
+const papers = [];
+const doors = [];
+const closedDoorCells = new Set();
+let battery    = 100;   // 0–100; drains when Shift is held
+let shiftLight;         // bright aimed torch, activated by Shift
+let ghostIsLit = false; // true when flashlight beam is aimed at ghost
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+function init() {
+  // Scene
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x080410);
+  scene.fog = new THREE.FogExp2(0x080410, 0.028);
+
+  // Camera
+  camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 80);
+  const sp = toWorld(1, 1);
+  camera.position.set(sp.x, 1.7, sp.z);
+
+  // Renderer
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  // Controls
+  controls = new PointerLockControls(camera, renderer.domElement);
+  scene.add(camera);
+
+  // Ambient flashlight — always-on dim fill light in camera space
+  const fl = new THREE.PointLight(0xffe8a0, 5, 18, 1.6);
+  fl.position.set(0, 0, -1.5);
+  camera.add(fl);
+
+  // Shift flashlight — bright aimed torch, drains battery
+  shiftLight = new THREE.PointLight(0xfff0d0, 0, 26, 1.3);
+  shiftLight.position.set(0, 0, -2.5);
+  camera.add(shiftLight);
+
+  // Dim ambient so the house isn't totally black between lit areas
+  scene.add(new THREE.AmbientLight(0x2a1840, 1.2));
+
+  // Set up input + controls before building the world so the button always works
+  document.addEventListener('keydown', e => {
+    heldKeys[e.code] = true;
+    if (e.code === 'KeyE') {
+      if (readingPaper) closePaper();
+      else if (nearDoor   && gameActive) toggleDoor(nearDoor);
+      else if (nearPaper  && gameActive) openPaper(nearPaper);
+    }
+  });
+  document.addEventListener('keyup', e => heldKeys[e.code] = false);
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+  controls.addEventListener('lock',   onLock);
+  controls.addEventListener('unlock', onUnlock);
+  document.getElementById('startBtn').onclick = () => controls.lock();
+
+  buildHouse();
+  buildDesksAndPapers();
+  placeKeys();
+  buildDoors();
+  buildStairs();
+  buildGhost();
+  buildExit();
+}
+
+// ══════════════════════════════════════════════
+//  HOUSE GEOMETRY
+// ══════════════════════════════════════════════
+function buildHouse() {
+  const mFloor = new THREE.MeshLambertMaterial({ color: 0x3a200e });
+  const mWall  = new THREE.MeshLambertMaterial({ color: 0x2a1a30 });
+  const mCeil  = new THREE.MeshLambertMaterial({ color: 0x180f22 });
+
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      const cx = col * CELL + CELL / 2;
+      const cz = row * CELL + CELL / 2;
+
+      if (MAP[row][col] === 1) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(CELL, WALL_H, CELL), mWall);
+        mesh.position.set(cx, WALL_H / 2, cz);
+        mesh.castShadow = mesh.receiveShadow = true;
+        scene.add(mesh);
+      } else {
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(CELL, CELL), mFloor);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(cx, 0, cz);
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const ceil = new THREE.Mesh(new THREE.PlaneGeometry(CELL, CELL), mCeil);
+        ceil.rotation.x = Math.PI / 2;
+        ceil.position.set(cx, WALL_H, cz);
+        scene.add(ceil);
+      }
+    }
+  }
+
+  // Room lights — one per room / corridor intersection
+  [[2,1],[10,1],[18,1],[5,3],[15,3],[10,5],[5,7],[15,7],[2,9],[10,9],[18,9]].forEach(([col, row]) => {
+    if (!isWall(col, row)) {
+      const pl = new THREE.PointLight(0x330022, 1.2, 12);
+      const p = toWorld(col, row);
+      pl.position.set(p.x, WALL_H - 0.6, p.z);
+      scene.add(pl);
+    }
+  });
+}
+
+// ══════════════════════════════════════════════
+//  COLLECTIBLE KEYS  (skeleton key shape)
+// ══════════════════════════════════════════════
+const KEY_SPOTS = [[2, 9], [8, 5], [10, 1]]; // [10,5] moved west to clear staircase zone
+
+function makeKey() {
+  const g   = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffd700, emissive: 0x553300 });
+
+  // Bow — ring at top
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.038, 8, 20), mat);
+  g.add(bow); // centered at y = 0
+
+  // Short neck connecting bow to blade
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.038), mat);
+  neck.position.set(0, -0.165, 0);
+  g.add(neck);
+
+  // Blade (long shaft)
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.36, 0.038), mat);
+  blade.position.y = -0.4;
+  g.add(blade);
+
+  // Three teeth on the right side of the blade at different depths
+  [[-0.31, 0.08], [-0.42, 0.11], [-0.52, 0.07]].forEach(([y, w]) => {
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.038), mat);
+    tooth.position.set(0.0275 + w / 2, y, 0);
+    g.add(tooth);
+  });
+
+  // Squared-off tip
+  const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.038), mat);
+  tip.position.set(-0.012, -0.6, 0);
+  g.add(tip);
+
+  return g;
+}
+
+function placeKeys() {
+  KEY_SPOTS.forEach(([col, row]) => {
+    const key = makeKey();
+    const p   = toWorld(col, row);
+    key.position.set(p.x, 0.9, p.z);
+    scene.add(key);
+    keyMeshes.push(key);
+
+    const glow = new THREE.PointLight(0xffaa00, 1.2, 4.5);
+    glow.position.copy(key.position);
+    scene.add(glow);
+    key.userData.glow = glow;
+  });
+}
+
+// ══════════════════════════════════════════════
+//  DOORS  (4 hinged wooden doors, swing open on E)
+// ══════════════════════════════════════════════
+function buildDoors() {
+  const woodMat   = new THREE.MeshLambertMaterial({ color: 0x3a1c08 });
+  const handleMat = new THREE.MeshLambertMaterial({ color: 0xc0a020 });
+
+  // [col, row, openDir]  1=CCW swing, -1=CW swing
+  [
+    [3,  4,  1],
+    [15, 4, -1],
+    [7,  6,  1],
+    [11, 6, -1],
+  ].forEach(([col, row, openDir]) => {
+    const group = new THREE.Group();
+    // Pivot at west edge of the gap cell
+    group.position.set(col * CELL, 0, row * CELL + CELL / 2);
+
+    // Door panel
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.7, 0.1), woodMat);
+    panel.position.set(1.9, 1.35, 0);
+    group.add(panel);
+
+    // Handle knob
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), handleMat);
+    knob.position.set(3.4, 1.3, 0.09);
+    group.add(knob);
+
+    scene.add(group);
+    closedDoorCells.add(`${col},${row}`);
+    doors.push({ group, col, row, openDir, open: false, angle: 0, targetAngle: 0 });
+  });
+}
+
+function toggleDoor(door) {
+  if (door.open) {
+    door.targetAngle = 0;
+    door.open = false;
+    closedDoorCells.add(`${door.col},${door.row}`);
+  } else {
+    door.targetAngle = door.openDir * (Math.PI * 0.82);
+    door.open = true;
+    closedDoorCells.delete(`${door.col},${door.row}`);
+  }
+}
+
+// ══════════════════════════════════════════════
+//  STAIRS + UPPER FLOOR
+// ══════════════════════════════════════════════
+// Stair zone: X∈[38,46], Z∈[10,22]  — bypasses tile collision, auto-adjusts Y
+// Upper floor room: X∈[32,52], Z∈[4,10], floor at Y=UPPER_Y
+const STAIR_X1 = 38, STAIR_X2 = 46, STAIR_Z1 = 10, STAIR_Z2 = 22;
+const UPPER_X1 = 32, UPPER_X2 = 52, UPPER_Z1 =  4, UPPER_Z2 = 10;
+const UPPER_Y  = WALL_H + 0.02; // 3.22 — barely above first-floor ceilings
+
+function isInStairZone(x, z) {
+  return x >= STAIR_X1 && x <= STAIR_X2 && z >= STAIR_Z1 && z <= STAIR_Z2;
+}
+
+// Floor height at a given Z position on the staircase
+function stairFloorY(z) {
+  return Math.max(0, Math.min(UPPER_Y, (STAIR_Z2 - z) / (STAIR_Z2 - STAIR_Z1) * UPPER_Y));
+}
+
+// AABB collision for the upper floor room
+function canMoveToUpper(x, z) {
+  const m = 0.38;
+  if (x - m < UPPER_X1 || x + m > UPPER_X2) return false;
+  if (z - m < UPPER_Z1) return false;
+  // South wall has an opening where the staircase is
+  if (z + m > UPPER_Z2) return x - m >= STAIR_X1 && x + m <= STAIR_X2;
+  return true;
+}
+
+function buildStairs() {
+  const stepMat  = new THREE.MeshLambertMaterial({ color: 0x2e1406 });
+  const wallMat  = new THREE.MeshLambertMaterial({ color: 0x1e1228 });
+  const floorMat = new THREE.MeshLambertMaterial({ color: 0x2a1308 });
+  const ceilMat  = new THREE.MeshLambertMaterial({ color: 0x120b1c });
+
+  const NUM_STEPS = 8;
+  const stepW = STAIR_X2 - STAIR_X1;               // 8 units wide
+  const stepD = (STAIR_Z2 - STAIR_Z1) / NUM_STEPS; // 1.5 units deep per step
+  const stepH = UPPER_Y / NUM_STEPS;               // height per step
+  const midX  = (STAIR_X1 + STAIR_X2) / 2;        // 42
+
+  for (let i = 0; i < NUM_STEPS; i++) {
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(stepW, stepH + 0.02, stepD), stepMat
+    );
+    step.position.set(
+      midX,
+      i * stepH + stepH / 2,
+      STAIR_Z2 - (i + 0.5) * stepD  // Z decreases going up (northward)
+    );
+    scene.add(step);
+  }
+
+  // ── Upper floor room ──
+  const RW  = UPPER_X2 - UPPER_X1; // 20
+  const RD  = UPPER_Z2 - UPPER_Z1; // 6
+  const RCX = (UPPER_X1 + UPPER_X2) / 2; // 42
+  const RCZ = (UPPER_Z1 + UPPER_Z2) / 2; // 7
+
+  const floor2 = new THREE.Mesh(new THREE.PlaneGeometry(RW, RD), floorMat);
+  floor2.rotation.x = -Math.PI / 2;
+  floor2.position.set(RCX, UPPER_Y, RCZ);
+  scene.add(floor2);
+
+  const ceil2 = new THREE.Mesh(new THREE.PlaneGeometry(RW, RD), ceilMat);
+  ceil2.rotation.x = Math.PI / 2;
+  ceil2.position.set(RCX, UPPER_Y + WALL_H, RCZ);
+  scene.add(ceil2);
+
+  const wallN2 = new THREE.Mesh(new THREE.BoxGeometry(RW, WALL_H, 0.2), wallMat);
+  wallN2.position.set(RCX, UPPER_Y + WALL_H / 2, UPPER_Z1);
+  scene.add(wallN2);
+
+  const wallE2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, WALL_H, RD), wallMat);
+  wallE2.position.set(UPPER_X2, UPPER_Y + WALL_H / 2, RCZ);
+  scene.add(wallE2);
+
+  const wallW2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, WALL_H, RD), wallMat);
+  wallW2.position.set(UPPER_X1, UPPER_Y + WALL_H / 2, RCZ);
+  scene.add(wallW2);
+
+  // South wall with gap for staircase opening
+  const openW = STAIR_X2 - STAIR_X1; // 8
+  const segW  = (RW - openW) / 2;    // 6 each side
+  const wallSW = new THREE.Mesh(new THREE.BoxGeometry(segW, WALL_H, 0.2), wallMat);
+  wallSW.position.set(UPPER_X1 + segW / 2, UPPER_Y + WALL_H / 2, UPPER_Z2);
+  scene.add(wallSW);
+  const wallSE = new THREE.Mesh(new THREE.BoxGeometry(segW, WALL_H, 0.2), wallMat);
+  wallSE.position.set(STAIR_X2 + segW / 2, UPPER_Y + WALL_H / 2, UPPER_Z2);
+  scene.add(wallSE);
+
+  // Eerie lights on the upper floor
+  [[40, 6], [44, 8]].forEach(([lx, lz]) => {
+    const pl = new THREE.PointLight(0x330022, 1.8, 10);
+    pl.position.set(lx, UPPER_Y + WALL_H - 0.6, lz);
+    scene.add(pl);
+  });
+
+  // Desk on the upper floor
+  const deskMat = new THREE.MeshLambertMaterial({ color: 0x3a1c08 });
+  const upperDesk = new THREE.Group();
+  const dkTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 0.85), deskMat);
+  dkTop.position.y = 0.77;
+  upperDesk.add(dkTop);
+  const dkPan = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 0.05), deskMat);
+  dkPan.position.set(0, 0.415, -0.37);
+  upperDesk.add(dkPan);
+  [[-0.78, -0.38], [0.78, -0.38], [-0.78, 0.38], [0.78, 0.38]].forEach(([lx, lz]) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.07), deskMat);
+    leg.position.set(lx, 0.4, lz);
+    upperDesk.add(leg);
+  });
+  upperDesk.position.set(42, UPPER_Y, 7);
+  scene.add(upperDesk);
+
+  // Readable note on upper floor desk
+  const upPaperMat = new THREE.MeshLambertMaterial({ color: 0xf0e4be, emissive: 0x080600 });
+  const upPaper = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.012, 0.62), upPaperMat);
+  upPaper.position.set(42.2, UPPER_Y + 0.815, 7.2);
+  upPaper.rotation.y = 0.2;
+  upPaper.userData.paperNote = {
+    title: 'Scrawled Note — Upper Level',
+    body:  'It cannot follow you up here.\n\nBut all three keys are downstairs. You cannot win from here.\n\nHold SHIFT to aim your torch — the ghost fears the light and will retreat. Battery drains fast; use it sparingly.\n\nThe exit is on the north wall of the main floor. Stay alive.',
+  };
+  scene.add(upPaper);
+  papers.push(upPaper);
+}
+
+// ══════════════════════════════════════════════
+//  DESKS + READABLE PAPERS
+// ══════════════════════════════════════════════
+const PAPER_NOTES = [
+  {
+    col: 4, row: 1, rotY: 0,
+    title: 'Letter 1',
+    body:  'Why does it wish to follow me? Everytime I saw it, it\'d disappear. Until now...',
+  },
+  {
+    col: 10, row: 2, rotY: Math.PI / 6,
+    title: 'Letter 2',
+    body:  'I just heard my door creak. I\'m home alone.',
+  },
+  {
+    col: 17, row: 1, rotY: -Math.PI / 8,
+    title: 'Letter 3',
+    body:  'It is vulnerable to lights. Although, I\'m getting low on batteries.',
+  },
+  {
+    col: 4, row: 8, rotY: Math.PI / 5,
+    title: 'Letter 4',
+    body:  'If you are reading this, then I didn\'t make it. I tried, but it is too smart for it\'s own good.',
+  },
+  {
+    col: 17, row: 8, rotY: -Math.PI / 4,
+    title: 'Letter 5',
+    body:  'I\'M COMING FOR YOU',
+  },
+];
+
+function buildDesksAndPapers() {
+  const woodMat  = new THREE.MeshLambertMaterial({ color: 0x3a1c08 });
+  const paperMat = new THREE.MeshLambertMaterial({ color: 0xf0e4be, emissive: 0x080600 });
+
+  PAPER_NOTES.forEach(note => {
+    const wp = toWorld(note.col, note.row);
+    const cx = wp.x, cz = wp.z;
+
+    // ── Desk ──
+    const desk = new THREE.Group();
+
+    // Desktop surface
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 0.85), woodMat);
+    top.position.y = 0.77;
+    desk.add(top);
+
+    // Modesty panel (front)
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 0.05), woodMat);
+    panel.position.set(0, 0.415, -0.37);
+    desk.add(panel);
+
+    // Four legs
+    [[-0.78, -0.38], [0.78, -0.38], [-0.78, 0.38], [0.78, 0.38]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.8, 0.07), woodMat);
+      leg.position.set(lx, 0.4, lz);
+      desk.add(leg);
+    });
+
+    desk.position.set(cx, 0, cz);
+    desk.rotation.y = note.rotY;
+    scene.add(desk);
+
+    // ── Paper on desk ──
+    const paper = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.012, 0.62), paperMat);
+    // Rotate the local desk-space offset into world space manually
+    const sin = Math.sin(note.rotY), cos = Math.cos(note.rotY);
+    const ox = 0.18, oz = 0.05;
+    paper.position.set(cx + ox * cos - oz * sin, 0.815, cz + ox * sin + oz * cos);
+    paper.rotation.y = note.rotY + 0.15;
+    paper.userData.paperNote = note;
+    scene.add(paper);
+    papers.push(paper);
+  });
+}
+
+// ══════════════════════════════════════════════
+//  GHOST  (head + body + 3 wavy lobes + eyes)
+// ══════════════════════════════════════════════
+function buildGhost() {
+  const bodyMat = new THREE.MeshLambertMaterial({
+    color: 0xddeeff, emissive: 0x2233aa,
+    transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+  });
+  const eyeMat = new THREE.MeshLambertMaterial({
+    color: 0x111133, emissive: 0x000022,
+  });
+
+  ghost = new THREE.Group();
+
+  // ── Head (large sphere) ──
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 20, 16), bodyMat);
+  head.position.y = 0.52;
+  ghost.add(head);
+
+  // ── Body (cylinder, flat-topped to blend with head) ──
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.48, 0.54, 0.62, 20, 1, true),
+    bodyMat
+  );
+  body.position.y = 0.04;
+  ghost.add(body);
+
+  // Bottom cap disc so the body isn't open underneath
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.54, 20), bodyMat);
+  cap.rotation.x = Math.PI / 2;
+  cap.position.y = -0.27;
+  ghost.add(cap);
+
+  // ── 3 wavy lobes at the bottom ──
+  const lobes = [];
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2;
+    const lobe = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      bodyMat
+    );
+    lobe.rotation.x = Math.PI; // dome points downward
+    lobe.position.set(Math.cos(angle) * 0.3, -0.27, Math.sin(angle) * 0.3);
+    ghost.add(lobe);
+    lobes.push(lobe);
+  }
+  ghost.userData.lobes   = lobes;
+  ghost.userData.bodyMat = bodyMat; // saved so flashlight can alter emissive
+
+  // ── Eyes (hollow dark ovals) ──
+  [[-0.17, 0], [0.17, 0]].forEach(([xOff]) => {
+    // White of eye
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), bodyMat);
+    white.position.set(xOff, 0.54, 0.4);
+    white.scale.set(1, 1.3, 0.6);
+    ghost.add(white);
+    // Dark pupil
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), eyeMat);
+    pupil.position.set(xOff, 0.52, 0.46);
+    pupil.scale.set(1, 1.4, 0.5);
+    ghost.add(pupil);
+  });
+
+  // ── Glow light ──
+  ghost.add(new THREE.PointLight(0x5577ff, 2.2, 12));
+
+  // ── Starting position ──
+  const p = toWorld(18, 9);
+  ghost.position.set(p.x, 1.5, p.z);
+  scene.add(ghost);
+}
+
+// ══════════════════════════════════════════════
+//  EXIT DOOR
+// ══════════════════════════════════════════════
+function buildExit() {
+  const geo = new THREE.BoxGeometry(1.5, 2.8, 0.25);
+  const mat = new THREE.MeshLambertMaterial({ color: 0x002200, emissive: 0x000a00 });
+  exitDoor = new THREE.Mesh(geo, mat);
+  const p = toWorld(18, 1);
+  exitDoor.position.set(p.x, 1.4, p.z);
+  scene.add(exitDoor);
+
+  exitGlow = new THREE.PointLight(0x00ff44, 0, 7);
+  exitGlow.position.copy(exitDoor.position);
+
+  scene.add(exitGlow);
+}
+
+// ══════════════════════════════════════════════
+//  BFS PATHFINDING  (ghost -> player)
+// ══════════════════════════════════════════════
+function bfs(sc, sr, ec, er) {
+  const queue   = [[sc, sr, []]];
+  const visited = new Set([`${sc},${sr}`]);
+  while (queue.length) {
+    const [col, row, path] = queue.shift();
+    if (col === ec && row === er) return path;
+    for (const [dc, dr] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const nc = col + dc, nr = row + dr, k = `${nc},${nr}`;
+      if (!visited.has(k) && !isWall(nc, nr)) {
+        visited.add(k);
+        queue.push([nc, nr, [...path, [nc, nr]]]);
+      }
+    }
+  }
+  return [];
+}
+
+// ══════════════════════════════════════════════
+//  AUDIO
+// ══════════════════════════════════════════════
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // Eerie drone — three detuned oscillators
+  [55, 58.3, 82.5].forEach((freq, i) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = i === 2 ? 'triangle' : 'sine';
+    osc.frequency.value = freq;
+    gain.gain.value = [0.03, 0.025, 0.018][i];
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+  });
+}
+
+function playPickup() {
+  if (!audioCtx) return;
+  [440, 554, 660].forEach((f, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    const t = audioCtx.currentTime + i * 0.12;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + 0.35);
+  });
+}
+
+function playJumpscare() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  // White-noise burst — sudden impact
+  const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.6, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++)
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.25));
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buf;
+  const ng = audioCtx.createGain(); ng.gain.value = 0.7;
+  noise.connect(ng); ng.connect(audioCtx.destination);
+  noise.start(now);
+
+  // Screaming pitch drop
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(1100, now);
+  o.frequency.exponentialRampToValueAtTime(120, now + 1.6);
+  g.gain.setValueAtTime(0.55, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(now); o.stop(now + 1.6);
+}
+
+function playWin() {
+  if (!audioCtx) return;
+  [523, 659, 784, 1047].forEach((f, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    const t = audioCtx.currentTime + i * 0.2;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.28, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + 0.5);
+  });
+}
+
+// ══════════════════════════════════════════════
+//  UI HELPERS
+// ══════════════════════════════════════════════
+let msgTimer;
+function showMsg(text, ms = 2800) {
+  const el = document.getElementById('msg');
+  el.textContent = text;
+  el.style.opacity = '1';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => el.style.opacity = '0', ms);
+}
+
+function flashRed() {
+  const el = document.getElementById('flash');
+  el.style.opacity = '0.75';
+  setTimeout(() => el.style.opacity = '0', 160);
+}
+
+function openPaper(paperMesh) {
+  const note = paperMesh.userData.paperNote;
+  document.getElementById('paper-title').textContent = note.title;
+  document.getElementById('paper-body').textContent  = note.body;
+  document.getElementById('paper-modal').classList.add('show');
+  document.getElementById('interact-hint').style.opacity = '0';
+  readingPaper = true;
+}
+
+function closePaper() {
+  document.getElementById('paper-modal').classList.remove('show');
+  readingPaper = false;
+}
+
+// ══════════════════════════════════════════════
+//  POINTER LOCK EVENTS
+// ══════════════════════════════════════════════
+function onLock() {
+  gameActive = true;
+  initAudio();
+  document.getElementById('overlay').style.display = 'none';
+  document.getElementById('hud').style.display = 'block';
+  showMsg('Find 3 keys, reach the EXIT! Hold SHIFT to shine your torch.', 4000);
+}
+
+function onUnlock() {
+  if (dead || won || !gameActive) return;
+  gameActive = false;
+  const ov = document.getElementById('overlay');
+  ov.style.display = 'flex';
+  ov.innerHTML = `
+    <h1 style="font-size:1.8rem;color:#555;letter-spacing:3px">PAUSED</h1>
+    <p class="hint" style="margin-top:1rem">Click anywhere to resume</p>
+  `;
+  ov.onclick = () => controls.lock();
+}
+
+// ══════════════════════════════════════════════
+//  WIN / LOSE
+// ══════════════════════════════════════════════
+function doWin() {
+  if (won || dead) return;
+  won = true; gameActive = false;
+  playWin();
+  controls.unlock();
+  setTimeout(() => {
+    const ov = document.getElementById('overlay');
+    ov.onclick = null;
+    ov.style.display = 'flex';
+    ov.innerHTML = `
+      <h1 style="color:#0f0;font-size:2.5rem;letter-spacing:3px">YOU ESCAPED!</h1>
+      <p class="sub" style="color:#aaa;margin-top:.5rem">You survived the haunted house</p>
+      <button onclick="location.reload()" style="margin-top:1.5rem;background:#003300;border-color:#0f0;color:#0f0">Play Again</button>
+    `;
+  }, 600);
+}
+
+function doDie() {
+  if (dead || won) return;
+  dead = true; gameActive = false;
+  controls.unlock();
+
+  // Jumpscare: show overlay + sound, then after 2s show game-over screen
+  playJumpscare();
+  const js = document.getElementById('jumpscare');
+  js.classList.add('show');
+
+  setTimeout(() => {
+    js.classList.remove('show');
+    const ov = document.getElementById('overlay');
+    ov.onclick = null;
+    ov.style.display = 'flex';
+    ov.innerHTML = `
+      <h1 style="color:#f00;font-size:2.5rem;letter-spacing:3px">CAUGHT!</h1>
+      <p class="sub" style="color:#888;margin-top:.5rem">The ghost got you &mdash; Keys found: ${keysFound}/3</p>
+      <button onclick="location.reload()" style="margin-top:1.5rem;background:#5a0000;border-color:#f00;color:#faa">Try Again</button>
+    `;
+  }, 2000);
+}
+
+// ══════════════════════════════════════════════
+//  GAME UPDATE
+// ══════════════════════════════════════════════
+function update(dt) {
+  if (!gameActive || dead || won || readingPaper) return;
+
+  // ── Player movement ──
+  const fwd   = new THREE.Vector3();
+  camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+  const move  = new THREE.Vector3();
+
+  if (heldKeys['KeyW'] || heldKeys['ArrowUp'])    move.addScaledVector(fwd, 1);
+  if (heldKeys['KeyS'] || heldKeys['ArrowDown'])  move.addScaledVector(fwd, -1);
+  if (heldKeys['KeyA'] || heldKeys['ArrowLeft'])  move.addScaledVector(right, -1);
+  if (heldKeys['KeyD'] || heldKeys['ArrowRight']) move.addScaledVector(right, 1);
+
+  if (move.lengthSq() > 0) {
+    move.normalize().multiplyScalar(5.2 * dt);
+    const p  = camera.position;
+    const nx = p.x + move.x, nz = p.z + move.z;
+
+    if (isInStairZone(p.x, p.z)) {
+      // Staircase — skip tile collision; clamp X, free Z; height ramps with Z
+      if (nx >= STAIR_X1 - 0.4 && nx <= STAIR_X2 + 0.4) p.x = nx;
+      p.z = nz;
+      p.y = stairFloorY(p.z) + 1.7;
+    } else if (p.y > 2.5) {
+      // Upper floor — use room bounds
+      if (canMoveToUpper(nx, p.z)) p.x = nx;
+      if (canMoveToUpper(p.x, nz)) p.z = nz;
+      p.y = UPPER_Y + 1.7;
+    } else {
+      // Ground floor — tile-based collision
+      if (canMoveTo(nx, p.z)) p.x = nx;
+      if (canMoveTo(p.x, nz)) p.z = nz;
+      p.y = 1.7;
+    }
+  }
+
+  // ── Shift flashlight + battery ──
+  const shiftHeld = heldKeys['ShiftLeft'] || heldKeys['ShiftRight'];
+  if (shiftHeld && battery > 0) {
+    battery = Math.max(0, battery - 22 * dt);
+    shiftLight.intensity = 7;
+
+    // Ghost in beam? — cone of ~35°, max 14 units range
+    const toGhost = new THREE.Vector3().subVectors(ghost.position, camera.position);
+    const ghostDist = toGhost.length();
+    toGhost.normalize();
+    const fwdDir = new THREE.Vector3();
+    camera.getWorldDirection(fwdDir);
+    ghostIsLit = ghostDist < 14 && fwdDir.dot(toGhost) > 0.82;
+  } else {
+    shiftLight.intensity = 0;
+    ghostIsLit = false;
+  }
+  const pct = battery / 100;
+  const fillEl = document.getElementById('battery-fill');
+  fillEl.style.width = (pct * 100) + '%';
+  fillEl.style.background = pct > 0.5 ? '#4a9' : pct > 0.2 ? '#ca4' : '#a44';
+
+  // ── Door animation ──
+  doors.forEach(door => {
+    const diff = door.targetAngle - door.angle;
+    if (Math.abs(diff) > 0.005) {
+      door.angle += diff * Math.min(1, dt * 8);
+      door.group.rotation.y = door.angle;
+    }
+  });
+
+  // ── Key pickup ──
+  const cp = camera.position;
+  keyMeshes.forEach(k => {
+    if (!k.visible) return;
+    const kp = k.position;
+    if (Math.hypot(cp.x - kp.x, cp.z - kp.z) < 1.5) {
+      k.visible = false;
+      k.userData.glow.intensity = 0;
+      keysFound++;
+      document.getElementById('keys-display').textContent = `${keysFound}/3`;
+      playPickup();
+      if (keysFound === 3) {
+        showMsg('All keys found! Find the glowing EXIT!', 4500);
+        exitDoor.material.color.set(0x003300);
+        exitDoor.material.emissive.set(0x001500);
+        exitGlow.intensity = 1.5;
+        document.getElementById('exit-hint').textContent = ' — Exit unlocked!';
+      } else {
+        showMsg(`Key ${keysFound}/3 collected!`);
+      }
+    }
+  });
+
+  // ── Exit check ──
+  if (keysFound === 3) {
+    const ep = exitDoor.position;
+    if (Math.hypot(cp.x - ep.x, cp.z - ep.z) < 1.7) doWin();
+
+    // Pulse the exit glow
+    const pulse = (Math.sin(Date.now() * 0.006) + 1) * 0.5;
+    exitGlow.intensity = 0.8 + pulse * 1.4;
+    exitDoor.material.emissive.setRGB(0, 0.08 + pulse * 0.1, 0.01);
+  }
+
+  // ── Ghost pathfinding ──
+  ghostTimer -= dt;
+  if (ghostTimer <= 0) {
+    ghostTimer = 1.1;
+    const gc = toCell(ghost.position.x, ghost.position.z);
+    const pc = toCell(cp.x, cp.z);
+    ghostPath = bfs(gc.col, gc.row, pc.col, pc.row);
+  }
+
+  if (ghostIsLit) {
+    // Torch beam — ghost teleports to a random floor cell far from player
+    ghostPath = [];
+    ghost.userData.bodyMat.emissive.setHex(0xaaaaff);
+    ghostIsLit = false; // one teleport per beam contact
+
+    // Collect floor cells that are at least 10 tiles away from the player
+    const pc = toCell(camera.position.x, camera.position.z);
+    const candidates = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!isWall(c, r) && Math.hypot(c - pc.col, r - pc.row) >= 10) {
+          candidates.push([c, r]);
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      const [tc, tr] = candidates[Math.floor(Math.random() * candidates.length)];
+      const tp = toWorld(tc, tr);
+      ghost.position.set(tp.x, 1.5, tp.z);
+    }
+  } else {
+    ghost.userData.bodyMat.emissive.setHex(0x2233aa);
+    if (ghostPath.length > 0) {
+      const [nc, nr] = ghostPath[0];
+      const tgt  = toWorld(nc, nr);
+      const dx   = tgt.x - ghost.position.x;
+      const dz   = tgt.z - ghost.position.z;
+      const dist = Math.hypot(dx, dz);
+      const spd  = (2.8 + keysFound * 0.65) * dt;
+
+      if (dist < spd + 0.05) {
+        ghost.position.x = tgt.x;
+        ghost.position.z = tgt.z;
+        ghostPath.shift();
+      } else {
+        ghost.position.x += (dx / dist) * spd;
+        ghost.position.z += (dz / dist) * spd;
+      }
+    }
+  }
+  // Bob and always face the player
+  ghost.position.y = 1.5 + Math.sin(Date.now() * 0.003) * 0.25;
+  ghost.rotation.y = Math.atan2(cp.x - ghost.position.x, cp.z - ghost.position.z);
+
+  // Wave the bottom lobes independently
+  const lt = Date.now() * 0.004;
+  ghost.userData.lobes.forEach((lobe, i) => {
+    lobe.position.y = -0.27 + Math.sin(lt + i * Math.PI * 2 / 3) * 0.12;
+  });
+
+  // ── Ghost catch check ──
+  const gp = ghost.position;
+  if (Math.hypot(cp.x - gp.x, cp.y - gp.y, cp.z - gp.z) < 1.1) doDie();
+
+  // ── Animate keys (spin on Y so key silhouette is visible) ──
+  keyMeshes.forEach(k => { if (k.visible) k.rotation.y += dt * 1.4; });
+
+  // ── Nearby paper detection (Y-aware so upper-floor paper isn't felt from below) ──
+  nearPaper = null;
+  let bestPaperDist = 2.4;
+  papers.forEach(p => {
+    const d2  = Math.hypot(cp.x - p.position.x, cp.z - p.position.z);
+    const dy  = Math.abs(cp.y - p.position.y);
+    if (d2 < bestPaperDist && dy < 2.0) { bestPaperDist = d2; nearPaper = p; }
+  });
+
+  // ── Nearby door detection ──
+  nearDoor = null;
+  let bestDoorDist = 2.6;
+  doors.forEach(door => {
+    const gapCenter = toWorld(door.col, door.row);
+    const d = Math.hypot(cp.x - gapCenter.x, cp.z - gapCenter.z);
+    if (d < bestDoorDist) { bestDoorDist = d; nearDoor = door; }
+  });
+
+  const hint = document.getElementById('interact-hint');
+  if (nearDoor) {
+    hint.textContent = nearDoor.open ? 'Press E to close door' : 'Press E to open door';
+    hint.style.opacity = '1';
+  } else if (nearPaper) {
+    hint.textContent = 'Press E to read';
+    hint.style.opacity = '1';
+  } else {
+    hint.style.opacity = '0';
+  }
+}
+
+// ══════════════════════════════════════════════
+//  RENDER LOOP
+// ══════════════════════════════════════════════
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  update(Math.min(clock.getDelta(), 0.05));
+  renderer.render(scene, camera);
+}
+
+init();
+animate();
+</script>
+</body>
+</html>
